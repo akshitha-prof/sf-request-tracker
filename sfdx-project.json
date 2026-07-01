@@ -1,0 +1,11 @@
+{
+  "packageDirectories": [
+    {
+      "path": "force-app",
+      "default": true
+    }
+  ],
+  "name": "request-tracker",
+  "namespace": "",
+  "sourceApiVersion": "60.0"
+}

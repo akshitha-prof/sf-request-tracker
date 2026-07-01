@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>60.0</apiVersion>
+    <label>Request Priority Routing</label>
+    <processType>AutoLaunchedFlow</processType>
+    <status>Active</status>
+    <interviewLabel>Request Priority Routing {!$Flow.CurrentDateTime}</interviewLabel>
+
+    <start>
+        <object>Request__c</object>
+        <triggerType>RecordAfterSave</triggerType>
+        <recordTriggerType>CreateAndUpdate</recordTriggerType>
+        <filterFormula>{!$Record.Priority__c} = "High" &amp;&amp; ISCHANGED({!$Record.Priority__c})</filterFormula>
+        <connector>
+            <targetReference>Count_Assignee_Open_Requests</targetReference>
+        </connector>
+    </start>
+
+    <!-- Count how many open requests the current assignee already owns -->
+    <recordLookups>
+        <name>Count_Assignee_Open_Requests</name>
+        <label>Count Assignee Open Requests</label>
+        <locationX>176</locationX>
+        <locationY>216</locationY>
+        <assignNullValuesIfNoRecordsFound>true</assignNullValuesIfNoRecordsFound>
+        <connector>
+            <targetReference>Is_Assignee_Overloaded</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>OwnerId</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.OwnerId</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>Status__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <stringValue>Open</stringValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>false</getFirstRecordOnly>
+        <object>Request__c</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+
+    <!-- Threshold check: if assignee already has 5+ open requests, reassign -->
+    <decisions>
+        <name>Is_Assignee_Overloaded</name>
+        <label>Is Assignee Overloaded?</label>
+        <locationX>176</locationX>
+        <locationY>336</locationY>
+        <defaultConnector>
+            <targetReference>Send_Escalation_Email</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>No — Keep Assignee</defaultConnectorLabel>
+        <rules>
+            <name>Overloaded</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>Count_Assignee_Open_Requests</leftValueReference>
+                <operator>GreaterThanOrEqualTo</operator>
+                <rightValue>
+                    <numberValue>5.0</numberValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Reassign_To_Escalation_Queue</targetReference>
+            </connector>
+            <label>Overloaded (5+ open)</label>
+        </rules>
+    </decisions>
+
+    <!-- Reassign to the Escalation queue when the current owner is overloaded -->
+    <recordUpdates>
+        <name>Reassign_To_Escalation_Queue</name>
+        <label>Reassign To Escalation Queue</label>
+        <locationX>50</locationX>
+        <locationY>456</locationY>
+        <connector>
+            <targetReference>Send_Escalation_Email</targetReference>
+        </connector>
+        <inputAssignments>
+            <field>Status__c</field>
+            <value>
+                <stringValue>Escalated</stringValue>
+            </value>
+        </inputAssignments>
+        <inputReference>$Record.Id</inputReference>
+    </recordUpdates>
+
+    <!-- Notify the requester's manager / SLA channel that a High priority request needs attention -->
+    <actionCalls>
+        <name>Send_Escalation_Email</name>
+        <label>Send Escalation Email</label>
+        <locationX>176</locationX>
+        <locationY>576</locationY>
+        <actionName>emailSimple</actionName>
+        <actionType>emailSimple</actionType>
+        <inputParameters>
+            <name>emailAddresses</name>
+            <value>
+                <elementReference>$Record.Owner:User.Email</elementReference>
+            </value>
+        </inputParameters>
+        <inputParameters>
+            <name>subject</name>
+            <value>
+                <stringValue>High Priority Request Needs Attention: {!$Record.Name}</stringValue>
+            </value>
+        </inputParameters>
+        <inputParameters>
+            <name>body</name>
+            <value>
+                <stringValue>Request {!$Record.Name} was just marked High priority and requires review under the SLA policy.</stringValue>
+            </value>
+        </inputParameters>
+        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
+    </actionCalls>
+</Flow>
